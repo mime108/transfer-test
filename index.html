@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Africa interactive map — demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    /* Layout */
+
+    :root{
+  --asu-black: #000000;
+  --asu-gold: rgb(255,198,39); /* #FFC627 */
+  --asu-maroon: rgb(140,29,64); /* #8C1D40 */
+  --line-opacity: 0.04; /* subtle line opacity */
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: auto;           /* do NOT force 100% here */
+  min-height: 100%;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  color: #222;
+}
+
+body {
+  margin:0;
+  background: transparent;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+}
+
+    /* Countries */
+    .country { fill: #d1d4da; stroke: #4b5563; stroke-width:0.5; cursor: default; pointer-events: none; transition: fill .12s, stroke .12s; }
+    .country.has-data { fill: var(--asu-gold); stroke: rgba(255, 198, 39, 0.4); stroke-width:0.5; cursor: pointer; pointer-events: auto; }
+    .country:hover { fill: #4b5563; stroke: #374151; stroke-width:0.7; }
+    .country.has-data:hover { fill: rgb(230, 178, 35); stroke: rgba(230, 178, 35, 0.5); stroke-width:0.9; }
+    .country.active { fill: #374151; stroke: #1f2937; stroke-width:1.0; }
+    .country.has-data.active { fill: rgb(230, 178, 35); stroke: rgba(230, 178, 35, 0.6); stroke-width:1.0; }
+
+
+/* Fix map container spacing so top and bottom feel equal */
+.map-wrap {
+  margin: 0 auto;
+  padding: 10px 0 20px 0;
+  max-width: 100%;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+/* Optional: give map area a card-like container */
+.map-wrap {
+  background: transparent;
+  border: 1px solid rgba(255, 198, 39, 0.12);
+  border-radius: 0;
+  padding: 15px 0 20px 0;
+  box-shadow: none;
+  min-height: 100vh;
+}
+
+    /* Modal overlay (covers iframe viewport) */
+ #infoOverlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.36);
+  z-index: 999;
+  /* allow overlay to scroll (if modal becomes tall on mobile) */
+  overflow: auto;
+}
+
+    .map-wrap {
+        
+  position: relative;
+  width: 100%;
+  flex: 1;
+  /* allow the map to be tall but not lock viewport height */
+  min-height: 400px;
+  height: auto;
+  background: transparent;
+  overflow: hidden;       /* svg will handle its internal sizing */
+}
+    /* Modal card (positioned near click) */
+.info-card {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  min-width: 260px;
+  max-width: 460px;
+  width: auto;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0,0,0,0.22);
+  padding: 16px 18px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #222;
+  overflow: auto;           /* IMPORTANT: allow the card to scroll internally if needed */
+  max-height: calc(100vh - 40px); 
+}
+    .info-card h3 { margin:0 0 8px 0; font-size:16px; font-weight:600; }
+    .info-row { margin:6px 0; display:flex; justify-content:space-between; align-items:center; }
+    .info-row div:first-child { color:#444; }
+    .close-btn { background:none; border:0; font-size:20px; line-height:1; cursor:pointer; position:absolute; right:8px; top:8px; color:#666; }
+svg {
+  display: block;
+  width: 100%;
+  height: auto;           /* allow svg to determine height from viewBox */
+  max-height: 1200px;     /* optional cap */
+}
+#mapSvg
+{
+background: transparent;
+cursor: grab;
+}
+#mapSvg.dragging {
+  cursor: grabbing;
+}
+
+ @media (max-width:640px) {
+  .info-card {
+    left: 8px !important;
+    right: 8px !important;
+    top: auto !important;
+    bottom: 12px !important;
+    max-width: none;
+    min-width: initial;
+    max-height: 60vh;        
+  }
+}
+    .loading {
+      position:absolute; left:12px; top:12px; background:transparent; font-size:13px; color:#666;
+    }
+    
+    /* Zoom controls */
+    .zoom-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 100;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 198, 39, 0.15);
+      background: rgba(0, 0, 0, 0.02);
+    }
+    
+    .zoom-btn {
+      width: 32px;
+      height: 32px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 18px;
+      font-weight: bold;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #333;
+      transition: all 0.2s;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+    
+    .zoom-btn:hover {
+      background: #fff;
+      border-color: var(--asu-gold);
+      transform: scale(1.05);
+    }
+    
+    .zoom-btn:active {
+      transform: scale(0.95);
+    }
+  </style>
+</head>
+<body>
+
+
+  <div class="map-wrap" id="mapWrap">
+    <div class="loading" id="loadingText">Loading map…</div>
+    
+    <!-- Zoom controls -->
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="zoomIn" aria-label="Zoom in">+</button>
+      <button class="zoom-btn" id="zoomOut" aria-label="Zoom out">−</button>
+      <button class="zoom-btn" id="zoomReset" aria-label="Reset zoom" style="font-size: 16px;">⊙</button>
+    </div>
+    
+    <svg id="mapSvg" viewBox="0 0 960 700" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map of Africa"></svg>
+
+    <!-- Modal overlay + card -->
+    <div id="infoOverlay" role="presentation"></div>
+    <div class="info-card" id="infoCard" role="dialog" aria-modal="true" aria-hidden="true">
+      <button class="close-btn" id="closeCard" aria-label="Close dialog">&times;</button>
+      <h3 id="cardTitle">Country</h3>
+      <div class="info-row"><div>Population:</div><div id="popVal">—</div></div>
+      <div class="info-row"><div>Projected 2050:</div><div id="projVal">—</div></div>
+      <div class="info-row"><div>Universities:</div><div id="uniVal">—</div></div>
+      <div class="info-row"><div>Youth %:</div><div id="youthVal">—</div></div>
+    </div>
+  </div>
+
+  <!-- D3 -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+
+  <script>
+  /********** Configuration **********/
+  // GeoJSON source (Africa-only). You may replace with your own hosted file.
+  const geoUrl = "https://raw.githubusercontent.com/LiaScript/GeoJson/master/africa.geo.json";
+
+  // Sample stats keyed by ISO_A3 (replace with your actual data).
+  // You can instead fetch a JSON/CSV file and replace 'stats' at runtime.
+  const stats = {
+    "NGA": { country: "Nigeria", population: "223,804,632", projected2050: "401,000,000", universities: 170, youth_pct: "60%" },
+    "EGY": { country: "Egypt", population: "104,258,327", projected2050: "151,000,000", universities: 120, youth_pct: "50%" },
+    "ZAF": { country: "South Africa", population: "60,041,994", projected2050: "67,000,000", universities: 125, youth_pct: "43%" }
+    // add other ISO_A3 keys...
+  };
+
+  // Uncomment and use this fetch pattern to load external stats instead:
+  // fetch('/data/africa-stats.json').then(r => r.json()).then(data => Object.assign(stats, data));
+
+  /********** Setup DOM nodes & D3 basics **********/
+  const mapWrap = document.getElementById("mapWrap");
+  const svg = d3.select("#mapSvg");
+  const loadingText = document.getElementById("loadingText");
+
+  // Modal elements
+  const infoOverlay = d3.select("#infoOverlay");
+  const infoCard = d3.select("#infoCard");
+  const cardTitle = d3.select("#cardTitle");
+  const popVal = d3.select("#popVal");
+  const projVal = d3.select("#projVal");
+  const uniVal = d3.select("#uniVal");
+  const youthVal = d3.select("#youthVal");
+  const closeBtn = d3.select("#closeCard");
+
+  // logical viewBox size used for fitExtent centering
+  const widthBase = 960, heightBase = 700;
+
+  // Geo projection and path
+  const projection = d3.geoMercator().center([20, 3]);
+  const path = d3.geoPath().projection(projection);
+
+  let countriesGroup = null;
+  let africaGeo = null;
+  
+  // Zoom behavior with translation limits
+  let currentZoom = d3.zoomIdentity;
+  const zoomBehavior = d3.zoom()
+    .scaleExtent([1, 8])
+    .translateExtent([[0, 0], [widthBase, heightBase]])
+    .extent([[0, 0], [widthBase, heightBase]])
+    .on("zoom", (event) => {
+      currentZoom = event.transform;
+      countriesGroup.attr("transform", event.transform);
+    });
+
+  /********** Load GeoJSON and draw **********/
+  d3.json(geoUrl).then(geo => {
+    loadingText.style.display = "none";
+    africaGeo = geo;
+
+    // set viewBox for predictable coordinates
+    svg.attr("viewBox", `0 0 ${widthBase} ${heightBase}`);
+
+    // append group for countries
+    countriesGroup = svg.append("g").attr("class", "countries");
+
+    countriesGroup.selectAll("path")
+      .data(geo.features)
+      .join("path")
+        .attr("class", d => {
+          const iso = d.properties.ISO_A3 || d.properties.iso_a3 || d.properties.ID || "";
+          // Automatically add 'has-data' class if country exists in stats
+          return stats[iso] ? "country has-data" : "country";
+        })
+        .attr("d", path) // initial draw (projection will be fit below)
+        .attr("data-name", d => d.properties.ADMIN || d.properties.name || "")
+        .attr("data-iso-a3", d => d.properties.ISO_A3 || d.properties.iso_a3 || d.properties.ID || "")
+        .on("mouseover", function() { d3.select(this).raise().classed("hover", true); })
+        .on("mouseout", function() { d3.select(this).classed("hover", false); })
+        .on("click", function(event, d) {
+          // prevent document handler closing immediately
+          event.stopPropagation();
+
+          // set active class
+          countriesGroup.selectAll(".country").classed("active", false);
+          d3.select(this).classed("active", true);
+
+          // read iso & name
+          const iso = d.properties.ISO_A3 || d.properties.iso_a3 || d.properties.ID || "";
+          const name = d.properties.ADMIN || d.properties.name || iso;
+
+          // populate card from stats (fallback if missing)
+          const data = stats[iso] || { country: name, population: "N/A", projected2050: "N/A", universities: "N/A", youth_pct: "N/A" };
+          cardTitle.text(data.country);
+          popVal.text(data.population);
+          projVal.text(data.projected2050);
+          uniVal.text(data.universities);
+          youthVal.text(data.youth_pct);
+
+          // show modal overlay + card near the click using client coords
+          const clientX = event.clientX;
+          const clientY = event.clientY;
+          showCardAtClient(clientX, clientY);
+        });
+
+    // Enable zoom and pan
+    svg.call(zoomBehavior);
+    
+    // Zoom control buttons
+    d3.select("#zoomIn").on("click", () => {
+      svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.5);
+    });
+    
+    d3.select("#zoomOut").on("click", () => {
+      svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.67);
+    });
+    
+    d3.select("#zoomReset").on("click", () => {
+      svg.transition().duration(500).call(zoomBehavior.transform, d3.zoomIdentity);
+    });
+
+    // initial fit+render and responsive resize wiring
+    fitAndRender();
+    window.addEventListener("resize", debounce(fitAndRender, 120));
+  }).catch(err => {
+    loadingText.textContent = "Failed to load map. Check network / GeoJSON URL.";
+    console.error("GeoJSON load error:", err);
+  });
+
+  /********** Fit & render helpers **********/
+  function fitAndRender() {
+    if (!africaGeo) return;
+    // margin inside viewBox
+   const margin = 22;
+    const padX = 40;
+  const padY = 120;
+    // fit the projection inside the logical viewBox coordinates so the geometry is centered
+    projection.fitExtent([[margin, margin], [widthBase - margin, heightBase - margin]], africaGeo);
+    // update paths
+    svg.selectAll("path.country").attr("d", path);
+
+    // scale svg height to wrapper width to preserve aspect ratio visually
+    const wrapRect = mapWrap.getBoundingClientRect();
+    const viewWidth = Math.max(320, wrapRect.width);
+    const newHeight = (viewWidth * heightBase) / widthBase;
+    svg.style("height", newHeight + "px");
+  }
+
+  // simple debounce
+  function debounce(fn, wait) {
+    let to;
+    return (...args) => {
+      clearTimeout(to);
+      to = setTimeout(() => fn(...args), wait);
+    };
+  }
+
+  /********** Modal (overlay) behavior - "modal overlay inside the iframe" **********/
+  // show modal and position near client coords
+ function showCardAtClient(clientX, clientY) {
+  // show overlay + card
+  infoOverlay.style("display", "block");
+  infoCard.style("display", "block").attr("aria-hidden", "false");
+
+  // prevent the parent page from scrolling while modal open
+  // (this only affects scrolling inside the iframe) 
+  document.documentElement.style.overflow = 'hidden';
+  document.body.style.overflow = 'hidden';
+
+  // compute card width and position
+  const cw = window.innerWidth;
+  const cardNode = infoCard.node();
+  const computedW = Math.min(460, Math.max(260, Math.floor(cw * 0.42)));
+  infoCard.style("width", computedW + "px");
+
+  requestAnimationFrame(() => {
+    const cardW = cardNode.offsetWidth || computedW;
+    const cardH = cardNode.offsetHeight || 180;
+    let left = clientX + 12;
+    let top = clientY + 12;
+
+    if (left + cardW + 12 > cw) left = Math.max(12, clientX - cardW - 12);
+    if (top + cardH + 12 > window.innerHeight) top = Math.max(12, clientY - cardH - 12);
+
+    if (top + cardH > window.innerHeight - 6) top = window.innerHeight - cardH - 12;
+    if (left + cardW > cw - 6) left = Math.max(12, cw - cardW - 12);
+    if (left < 12) left = 12;
+    if (top < 12) top = 12;
+
+    infoCard.style("left", left + "px").style("top", top + "px");
+
+    // give keyboard users focus inside modal
+    closeBtn.node().focus();
+  });
+}
+function closeModal() {
+  infoOverlay.style("display", "none");
+  infoCard.style("display", "none").attr("aria-hidden", "true");
+  // restore page scrolling
+  document.documentElement.style.overflow = '';
+  document.body.style.overflow = '';
+  if (countriesGroup) countriesGroup.selectAll(".country").classed("active", false);
+}
+
+  // overlay click closes modal
+  infoOverlay.on("click", () => closeModal());
+  closeBtn.on("click", () => closeModal());
+
+  // ESC key closes modal
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal();
+  });
+
+  // click outside to close (but only if not inside card)
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    // if card is open and click not inside card or a country, close
+    if (infoCard.style("display") === "block") {
+      if (!target.closest || (!target.closest(".info-card") && !target.closest(".country"))) closeModal();
+    }
+  });
+
+  </script>
+</body>
+</html>
